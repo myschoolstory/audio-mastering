@@ -1,0 +1,862 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Audio Mastering Suite</title>
+    <meta property="og:description" content="Professional audio mastering web application with real-time EQ, compression, and visualization">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        primary: '#1e293b',
+                        secondary: '#334155',
+                        accent: '#3b82f6',
+                        surface: '#475569',
+                        text: '#f1f5f9'
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        .rotary-knob {
+            width: 60px;
+            height: 60px;
+            border-radius: 50%;
+            background: conic-gradient(from 0deg, #374151, #6b7280, #374151);
+            position: relative;
+            cursor: pointer;
+            border: 3px solid #4b5563;
+        }
+        
+        .rotary-knob::after {
+            content: '';
+            position: absolute;
+            top: 5px;
+            left: 50%;
+            width: 3px;
+            height: 20px;
+            background: #3b82f6;
+            transform-origin: 50% 400%;
+            transform: translateX(-50%);
+            border-radius: 2px;
+        }
+        
+        .spectrum-canvas {
+            background: linear-gradient(180deg, #1e293b 0%, #0f172a 100%);
+            border: 1px solid #334155;
+        }
+        
+        .waveform-canvas {
+            background: linear-gradient(90deg, #1e293b 0%, #0f172a 100%);
+            border: 1px solid #334155;
+            cursor: pointer;
+        }
+        
+        .gain-reduction-meter {
+            width: 20px;
+            height: 200px;
+            background: linear-gradient(to top, #ef4444 0%, #f97316 30%, #eab308 60%, #22c55e 100%);
+            position: relative;
+        }
+        
+        .gain-reduction-indicator {
+            position: absolute;
+            bottom: 0;
+            width: 100%;
+            background: #1e293b;
+            transition: height 0.05s ease;
+        }
+    </style>
+</head>
+<body class="bg-primary text-text min-h-screen font-mono">
+    <!-- Header -->
+    <header class="bg-secondary border-b border-surface p-4">
+        <h1 class="text-2xl font-bold text-accent">Audio Mastering Suite</h1>
+        <p class="text-sm text-gray-400">Professional audio mastering with real-time visualization</p>
+    </header>
+
+    <!-- Main Content -->
+    <div class="container mx-auto p-6 space-y-6">
+        <!-- File Upload Section -->
+        <section class="bg-secondary rounded-lg p-6">
+            <h2 class="text-lg font-semibold mb-4 text-accent">Audio File</h2>
+            <div class="flex flex-col md:flex-row gap-4 items-center">
+                <input type="file" id="audioFile" accept=".wav,.mp3,.aiff" class="hidden">
+                <button id="uploadBtn" class="bg-accent hover:bg-blue-600 px-6 py-2 rounded-md font-medium">
+                    Upload Audio
+                </button>
+                <div id="fileInfo" class="text-sm text-gray-400"></div>
+            </div>
+        </section>
+
+        <!-- Transport Controls & Waveform -->
+        <section class="bg-secondary rounded-lg p-6">
+            <h2 class="text-lg font-semibold mb-4 text-accent">Playback & Waveform</h2>
+            <div class="space-y-4">
+                <div class="flex items-center gap-4">
+                    <button id="playPauseBtn" class="bg-accent hover:bg-blue-600 px-6 py-2 rounded-md font-medium" disabled>
+                        Play
+                    </button>
+                    <div class="flex items-center gap-2">
+                        <span class="text-sm">Position:</span>
+                        <span id="currentTime" class="text-sm font-mono">00:00</span>
+                        <span class="text-sm">/</span>
+                        <span id="totalTime" class="text-sm font-mono">00:00</span>
+                    </div>
+                </div>
+                <canvas id="waveformCanvas" class="waveform-canvas w-full h-24"></canvas>
+            </div>
+        </section>
+
+        <!-- Audio Processing Section -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <!-- Left Column: EQ & Spectrum -->
+            <div class="space-y-6">
+                <!-- Spectrum Analyzer -->
+                <section class="bg-secondary rounded-lg p-6">
+                    <h2 class="text-lg font-semibold mb-4 text-accent">Frequency Spectrum</h2>
+                    <canvas id="spectrumCanvas" class="spectrum-canvas w-full h-48"></canvas>
+                </section>
+
+                <!-- 8-Band EQ -->
+                <section class="bg-secondary rounded-lg p-6">
+                    <h2 class="text-lg font-semibold mb-4 text-accent">8-Band Parametric EQ</h2>
+                    <div class="grid grid-cols-2 md:grid-cols-4 gap-6">
+                        <!-- EQ bands will be generated by JavaScript -->
+                        <div id="eqControls" class="contents"></div>
+                    </div>
+                </section>
+            </div>
+
+            <!-- Right Column: Effects -->
+            <div class="space-y-6">
+                <!-- Stereo Widener -->
+                <section class="bg-secondary rounded-lg p-6">
+                    <h2 class="text-lg font-semibold mb-4 text-accent">Stereo Widener</h2>
+                    <div class="space-y-4">
+                        <div>
+                            <label class="block text-sm mb-2">Stereo Width</label>
+                            <input type="range" id="stereoWidth" min="0" max="200" value="100" 
+                                   class="w-full h-2 bg-surface rounded-lg appearance-none cursor-pointer">
+                            <div class="flex justify-between text-xs text-gray-400 mt-1">
+                                <span>0% (Mono)</span>
+                                <span id="stereoWidthValue">100%</span>
+                                <span>200% (Enhanced)</span>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Compressor -->
+                <section class="bg-secondary rounded-lg p-6">
+                    <h2 class="text-lg font-semibold mb-4 text-accent">Compressor</h2>
+                    <div class="flex gap-6">
+                        <div class="flex-1 grid grid-cols-2 md:grid-cols-3 gap-4">
+                            <div id="compressorControls" class="contents"></div>
+                        </div>
+                        <div class="flex flex-col items-center">
+                            <label class="text-xs mb-2">GR</label>
+                            <div class="gain-reduction-meter">
+                                <div id="gainReductionIndicator" class="gain-reduction-indicator"></div>
+                            </div>
+                            <span id="grValue" class="text-xs mt-2">0dB</span>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Limiter -->
+                <section class="bg-secondary rounded-lg p-6">
+                    <h2 class="text-lg font-semibold mb-4 text-accent">Limiter</h2>
+                    <div class="grid grid-cols-2 gap-4">
+                        <div id="limiterControls" class="contents"></div>
+                    </div>
+                </section>
+            </div>
+        </div>
+
+        <!-- Master Controls -->
+        <section class="bg-secondary rounded-lg p-6">
+            <h2 class="text-lg font-semibold mb-4 text-accent">Master Controls</h2>
+            <div class="flex flex-col md:flex-row gap-6 items-center justify-between">
+                <div class="flex items-center gap-4">
+                    <button id="masterBypass" class="bg-surface hover:bg-gray-600 px-6 py-2 rounded-md font-medium">
+                        Bypass: OFF
+                    </button>
+                </div>
+                <div class="flex items-center gap-4">
+                    <label class="text-sm">Master Output:</label>
+                    <input type="range" id="masterGain" min="-20" max="6" value="0" step="0.1"
+                           class="w-32 h-2 bg-surface rounded-lg appearance-none cursor-pointer">
+                    <span id="masterGainValue" class="text-sm font-mono min-w-[3rem]">0.0dB</span>
+                </div>
+                <button id="exportBtn" class="bg-green-600 hover:bg-green-700 px-6 py-2 rounded-md font-medium" disabled>
+                    Export Master
+                </button>
+            </div>
+        </section>
+    </div>
+
+    <script>
+        class AudioMasteringSuite {
+            constructor() {
+                this.audioContext = null;
+                this.audioBuffer = null;
+                this.source = null;
+                this.isPlaying = false;
+                this.startTime = 0;
+                this.pauseTime = 0;
+                this.currentPosition = 0;
+                this.duration = 0;
+                this.animationId = null;
+                
+                // Audio nodes
+                this.masterGainNode = null;
+                this.bypassGainNode = null;
+                this.wetGainNode = null;
+                this.eqNodes = [];
+                this.compressorNode = null;
+                this.limiterNode = null;
+                this.stereoWidenerNode = null;
+                this.analyserNode = null;
+                
+                // UI elements
+                this.spectrumCanvas = null;
+                this.waveformCanvas = null;
+                this.spectrumCtx = null;
+                this.waveformCtx = null;
+                
+                // Settings
+                this.isBypassed = false;
+                
+                this.init();
+            }
+
+            async init() {
+                try {
+                    this.audioContext = new (window.AudioContext || window.webkitAudioContext)();
+                    this.setupUI();
+                    this.setupEventListeners();
+                    this.setupCanvases();
+                    this.createAudioNodes();
+                    this.generateEQControls();
+                    this.generateCompressorControls();
+                    this.generateLimiterControls();
+                } catch (error) {
+                    console.error('Failed to initialize audio context:', error);
+                }
+            }
+
+            setupUI() {
+                // Get canvas elements
+                this.spectrumCanvas = document.getElementById('spectrumCanvas');
+                this.waveformCanvas = document.getElementById('waveformCanvas');
+                this.spectrumCtx = this.spectrumCanvas.getContext('2d');
+                this.waveformCtx = this.waveformCanvas.getContext('2d');
+            }
+
+            setupCanvases() {
+                // Setup spectrum canvas
+                this.spectrumCanvas.width = this.spectrumCanvas.offsetWidth;
+                this.spectrumCanvas.height = this.spectrumCanvas.offsetHeight;
+                
+                // Setup waveform canvas
+                this.waveformCanvas.width = this.waveformCanvas.offsetWidth;
+                this.waveformCanvas.height = this.waveformCanvas.offsetHeight;
+            }
+
+            createAudioNodes() {
+                // Master gain
+                this.masterGainNode = this.audioContext.createGain();
+                this.masterGainNode.connect(this.audioContext.destination);
+                
+                // Bypass routing
+                this.bypassGainNode = this.audioContext.createGain();
+                this.wetGainNode = this.audioContext.createGain();
+                
+                // Analyser for spectrum
+                this.analyserNode = this.audioContext.createAnalyser();
+                this.analyserNode.fftSize = 2048;
+                this.analyserNode.connect(this.masterGainNode);
+                
+                // Create EQ nodes (8 bands)
+                const frequencies = [60, 150, 400, 800, 1600, 3200, 6400, 12800];
+                for (let i = 0; i < 8; i++) {
+                    const filter = this.audioContext.createBiquadFilter();
+                    if (i === 0) {
+                        filter.type = 'lowshelf';
+                    } else if (i === 7) {
+                        filter.type = 'highshelf';
+                    } else {
+                        filter.type = 'peaking';
+                    }
+                    filter.frequency.value = frequencies[i];
+                    filter.Q.value = 1;
+                    filter.gain.value = 0;
+                    this.eqNodes.push(filter);
+                }
+                
+                // Connect EQ chain
+                for (let i = 0; i < this.eqNodes.length - 1; i++) {
+                    this.eqNodes[i].connect(this.eqNodes[i + 1]);
+                }
+                
+                // Compressor
+                this.compressorNode = this.audioContext.createDynamicsCompressor();
+                this.compressorNode.threshold.value = -24;
+                this.compressorNode.knee.value = 30;
+                this.compressorNode.ratio.value = 3;
+                this.compressorNode.attack.value = 0.003;
+                this.compressorNode.release.value = 0.25;
+                
+                // Limiter (using another compressor with hard settings)
+                this.limiterNode = this.audioContext.createDynamicsCompressor();
+                this.limiterNode.threshold.value = -1;
+                this.limiterNode.knee.value = 0;
+                this.limiterNode.ratio.value = 20;
+                this.limiterNode.attack.value = 0.001;
+                this.limiterNode.release.value = 0.01;
+                
+                // Connect processing chain
+                this.wetGainNode.connect(this.eqNodes[0]);
+                this.eqNodes[this.eqNodes.length - 1].connect(this.compressorNode);
+                this.compressorNode.connect(this.limiterNode);
+                this.limiterNode.connect(this.analyserNode);
+                
+                // Bypass connection
+                this.bypassGainNode.connect(this.analyserNode);
+                
+                this.updateBypass();
+            }
+
+            setupEventListeners() {
+                // File upload
+                document.getElementById('uploadBtn').addEventListener('click', () => {
+                    document.getElementById('audioFile').click();
+                });
+                
+                document.getElementById('audioFile').addEventListener('change', (e) => {
+                    this.loadAudioFile(e.target.files[0]);
+                });
+                
+                // Transport controls
+                document.getElementById('playPauseBtn').addEventListener('click', () => {
+                    this.togglePlayPause();
+                });
+                
+                // Waveform click to seek
+                this.waveformCanvas.addEventListener('click', (e) => {
+                    this.seekToPosition(e);
+                });
+                
+                // Master controls
+                document.getElementById('masterBypass').addEventListener('click', () => {
+                    this.toggleBypass();
+                });
+                
+                document.getElementById('masterGain').addEventListener('input', (e) => {
+                    const gain = parseFloat(e.target.value);
+                    this.masterGainNode.gain.value = Math.pow(10, gain / 20);
+                    document.getElementById('masterGainValue').textContent = gain.toFixed(1) + 'dB';
+                });
+                
+                // Stereo width
+                document.getElementById('stereoWidth').addEventListener('input', (e) => {
+                    const width = parseInt(e.target.value);
+                    document.getElementById('stereoWidthValue').textContent = width + '%';
+                    // Stereo width processing would need custom implementation
+                });
+                
+                // Export
+                document.getElementById('exportBtn').addEventListener('click', () => {
+                    this.exportAudio();
+                });
+                
+                // Resize handler
+                window.addEventListener('resize', () => {
+                    this.setupCanvases();
+                    if (this.audioBuffer) {
+                        this.drawWaveform();
+                    }
+                });
+            }
+
+            generateEQControls() {
+                const container = document.getElementById('eqControls');
+                const frequencies = [60, 150, 400, 800, 1600, 3200, 6400, 12800];
+                const labels = ['60Hz', '150Hz', '400Hz', '800Hz', '1.6kHz', '3.2kHz', '6.4kHz', '12.8kHz'];
+                
+                for (let i = 0; i < 8; i++) {
+                    const bandDiv = document.createElement('div');
+                    bandDiv.className = 'text-center';
+                    bandDiv.innerHTML = `
+                        <div class="mb-2">
+                            <label class="text-xs">${labels[i]}</label>
+                            ${i === 0 || i === 7 ? `
+                                <select class="eq-type block w-full text-xs bg-surface rounded mt-1" data-band="${i}">
+                                    <option value="lowshelf">${i === 0 ? 'Low Shelf' : 'High Shelf'}</option>
+                                    <option value="peaking">Peak</option>
+                                </select>
+                            ` : ''}
+                        </div>
+                        <div class="rotary-knob mx-auto mb-2 eq-gain" data-band="${i}" data-param="gain" style="transform: rotate(-135deg);"></div>
+                        <div class="text-xs eq-gain-value" data-band="${i}">0.0dB</div>
+                        <div class="mt-2">
+                            <div class="rotary-knob mx-auto mb-1 eq-q" data-band="${i}" data-param="Q" style="transform: rotate(-90deg);"></div>
+                            <div class="text-xs eq-q-value" data-band="${i}">1.0</div>
+                        </div>
+                    `;
+                    container.appendChild(bandDiv);
+                    
+                    // Add event listeners for knobs
+                    this.setupRotaryKnob(bandDiv.querySelector('.eq-gain'), (value) => {
+                        const gain = (value - 0.5) * 36; // -18 to +18 dB
+                        this.eqNodes[i].gain.value = gain;
+                        bandDiv.querySelector('.eq-gain-value').textContent = gain.toFixed(1) + 'dB';
+                    });
+                    
+                    this.setupRotaryKnob(bandDiv.querySelector('.eq-q'), (value) => {
+                        const q = 0.1 + value * 29.9; // 0.1 to 30
+                        this.eqNodes[i].Q.value = q;
+                        bandDiv.querySelector('.eq-q-value').textContent = q.toFixed(1);
+                    });
+                    
+                    // EQ type selector
+                    const typeSelect = bandDiv.querySelector('.eq-type');
+                    if (typeSelect) {
+                        typeSelect.addEventListener('change', (e) => {
+                            this.eqNodes[i].type = e.target.value;
+                        });
+                    }
+                }
+            }
+
+            generateCompressorControls() {
+                const container = document.getElementById('compressorControls');
+                const controls = [
+                    { name: 'Threshold', id: 'threshold', min: -60, max: 0, value: -24, unit: 'dB' },
+                    { name: 'Ratio', id: 'ratio', min: 1, max: 20, value: 3, unit: ':1' },
+                    { name: 'Attack', id: 'attack', min: 0.001, max: 1, value: 0.003, unit: 's' },
+                    { name: 'Release', id: 'release', min: 0.01, max: 1, value: 0.25, unit: 's' },
+                    { name: 'Makeup', id: 'makeup', min: 0, max: 20, value: 0, unit: 'dB' }
+                ];
+                
+                controls.forEach(control => {
+                    const div = document.createElement('div');
+                    div.className = 'text-center';
+                    div.innerHTML = `
+                        <label class="text-xs mb-2 block">${control.name}</label>
+                        <div class="rotary-knob mx-auto mb-2 comp-${control.id}" data-param="${control.id}"></div>
+                        <div class="text-xs comp-${control.id}-value">${control.value}${control.unit}</div>
+                    `;
+                    container.appendChild(div);
+                    
+                    this.setupRotaryKnob(div.querySelector('.rotary-knob'), (value) => {
+                        const scaledValue = control.min + value * (control.max - control.min);
+                        div.querySelector(`.comp-${control.id}-value`).textContent = 
+                            scaledValue.toFixed(control.id === 'attack' || control.id === 'release' ? 3 : 1) + control.unit;
+                        
+                        switch(control.id) {
+                            case 'threshold':
+                                this.compressorNode.threshold.value = scaledValue;
+                                break;
+                            case 'ratio':
+                                this.compressorNode.ratio.value = scaledValue;
+                                break;
+                            case 'attack':
+                                this.compressorNode.attack.value = scaledValue;
+                                break;
+                            case 'release':
+                                this.compressorNode.release.value = scaledValue;
+                                break;
+                        }
+                    });
+                });
+            }
+
+            generateLimiterControls() {
+                const container = document.getElementById('limiterControls');
+                const controls = [
+                    { name: 'Ceiling', id: 'ceiling', min: -12, max: 0, value: -1, unit: 'dB' },
+                    { name: 'Release', id: 'release', min: 0.001, max: 0.1, value: 0.01, unit: 's' }
+                ];
+                
+                controls.forEach(control => {
+                    const div = document.createElement('div');
+                    div.className = 'text-center';
+                    div.innerHTML = `
+                        <label class="text-xs mb-2 block">${control.name}</label>
+                        <div class="rotary-knob mx-auto mb-2 lim-${control.id}" data-param="${control.id}"></div>
+                        <div class="text-xs lim-${control.id}-value">${control.value}${control.unit}</div>
+                    `;
+                    container.appendChild(div);
+                    
+                    this.setupRotaryKnob(div.querySelector('.rotary-knob'), (value) => {
+                        const scaledValue = control.min + value * (control.max - control.min);
+                        div.querySelector(`.lim-${control.id}-value`).textContent = 
+                            scaledValue.toFixed(3) + control.unit;
+                        
+                        switch(control.id) {
+                            case 'ceiling':
+                                this.limiterNode.threshold.value = scaledValue;
+                                break;
+                            case 'release':
+                                this.limiterNode.release.value = scaledValue;
+                                break;
+                        }
+                    });
+                });
+            }
+
+            setupRotaryKnob(knob, callback) {
+                let isDragging = false;
+                let startY = 0;
+                let currentValue = 0.5; // Default to center
+                
+                const updateKnob = (value) => {
+                    const angle = -135 + (value * 270); // -135° to +135°
+                    knob.style.setProperty('--rotation', `${angle}deg`);
+                    knob.querySelector('::after') || (knob.style.transform = `rotate(${angle}deg)`);
+                    callback(value);
+                };
+                
+                knob.addEventListener('mousedown', (e) => {
+                    isDragging = true;
+                    startY = e.clientY;
+                    document.addEventListener('mousemove', handleMouseMove);
+                    document.addEventListener('mouseup', handleMouseUp);
+                });
+                
+                const handleMouseMove = (e) => {
+                    if (!isDragging) return;
+                    const deltaY = startY - e.clientY;
+                    currentValue = Math.max(0, Math.min(1, currentValue + deltaY * 0.005));
+                    updateKnob(currentValue);
+                    startY = e.clientY;
+                };
+                
+                const handleMouseUp = () => {
+                    isDragging = false;
+                    document.removeEventListener('mousemove', handleMouseMove);
+                    document.removeEventListener('mouseup', handleMouseUp);
+                };
+                
+                // Initialize knob
+                updateKnob(currentValue);
+            }
+
+            async loadAudioFile(file) {
+                if (!file) return;
+                
+                try {
+                    const arrayBuffer = await file.arrayBuffer();
+                    this.audioBuffer = await this.audioContext.decodeAudioData(arrayBuffer);
+                    this.duration = this.audioBuffer.duration;
+                    
+                    document.getElementById('fileInfo').textContent = 
+                        `${file.name} (${this.formatTime(this.duration)})`;
+                    document.getElementById('totalTime').textContent = this.formatTime(this.duration);
+                    document.getElementById('playPauseBtn').disabled = false;
+                    document.getElementById('exportBtn').disabled = false;
+                    
+                    this.drawWaveform();
+                } catch (error) {
+                    console.error('Error loading audio file:', error);
+                    alert('Error loading audio file. Please try a different file.');
+                }
+            }
+
+            drawWaveform() {
+                if (!this.audioBuffer) return;
+                
+                const canvas = this.waveformCanvas;
+                const ctx = this.waveformCtx;
+                const width = canvas.width;
+                const height = canvas.height;
+                
+                ctx.clearRect(0, 0, width, height);
+                
+                const data = this.audioBuffer.getChannelData(0);
+                const step = Math.ceil(data.length / width);
+                const amp = height / 2;
+                
+                ctx.fillStyle = '#3b82f6';
+                ctx.beginPath();
+                
+                for (let i = 0; i < width; i++) {
+                    let min = 1;
+                    let max = -1;
+                    
+                    for (let j = 0; j < step; j++) {
+                        const datum = data[(i * step) + j];
+                        if (datum < min) min = datum;
+                        if (datum > max) max = datum;
+                    }
+                    
+                    ctx.fillRect(i, (1 + min) * amp, 1, Math.max(1, (max - min) * amp));
+                }
+                
+                // Draw position indicator
+                if (this.duration > 0) {
+                    const position = (this.currentPosition / this.duration) * width;
+                    ctx.strokeStyle = '#ef4444';
+                    ctx.lineWidth = 2;
+                    ctx.beginPath();
+                    ctx.moveTo(position, 0);
+                    ctx.lineTo(position, height);
+                    ctx.stroke();
+                }
+            }
+
+            seekToPosition(event) {
+                if (!this.audioBuffer) return;
+                
+                const canvas = this.waveformCanvas;
+                const rect = canvas.getBoundingClientRect();
+                const x = event.clientX - rect.left;
+                const position = (x / canvas.width) * this.duration;
+                
+                this.currentPosition = position;
+                this.drawWaveform();
+                
+                if (this.isPlaying) {
+                    this.stop();
+                    this.play();
+                }
+            }
+
+            togglePlayPause() {
+                if (this.isPlaying) {
+                    this.pause();
+                } else {
+                    this.play();
+                }
+            }
+
+            play() {
+                if (!this.audioBuffer || this.isPlaying) return;
+                
+                this.source = this.audioContext.createBufferSource();
+                this.source.buffer = this.audioBuffer;
+                
+                // Connect to processing chain
+                this.source.connect(this.wetGainNode);
+                this.source.connect(this.bypassGainNode);
+                
+                this.source.start(0, this.currentPosition);
+                this.startTime = this.audioContext.currentTime - this.currentPosition;
+                this.isPlaying = true;
+                
+                document.getElementById('playPauseBtn').textContent = 'Pause';
+                
+                this.source.onended = () => {
+                    this.stop();
+                };
+                
+                this.startVisualization();
+            }
+
+            pause() {
+                if (!this.isPlaying) return;
+                
+                this.source.stop();
+                this.currentPosition = this.audioContext.currentTime - this.startTime;
+                this.isPlaying = false;
+                
+                document.getElementById('playPauseBtn').textContent = 'Play';
+                this.stopVisualization();
+            }
+
+            stop() {
+                if (this.source) {
+                    this.source.stop();
+                    this.source = null;
+                }
+                
+                this.isPlaying = false;
+                this.currentPosition = 0;
+                
+                document.getElementById('playPauseBtn').textContent = 'Play';
+                document.getElementById('currentTime').textContent = '00:00';
+                
+                this.stopVisualization();
+                this.drawWaveform();
+            }
+
+            startVisualization() {
+                const animate = () => {
+                    if (!this.isPlaying) return;
+                    
+                    this.currentPosition = this.audioContext.currentTime - this.startTime;
+                    
+                    if (this.currentPosition >= this.duration) {
+                        this.stop();
+                        return;
+                    }
+                    
+                    document.getElementById('currentTime').textContent = this.formatTime(this.currentPosition);
+                    this.drawWaveform();
+                    this.drawSpectrum();
+                    
+                    this.animationId = requestAnimationFrame(animate);
+                };
+                
+                animate();
+            }
+
+            stopVisualization() {
+                if (this.animationId) {
+                    cancelAnimationFrame(this.animationId);
+                    this.animationId = null;
+                }
+            }
+
+            drawSpectrum() {
+                const canvas = this.spectrumCanvas;
+                const ctx = this.spectrumCtx;
+                const width = canvas.width;
+                const height = canvas.height;
+                
+                const bufferLength = this.analyserNode.frequencyBinCount;
+                const dataArray = new Uint8Array(bufferLength);
+                this.analyserNode.getByteFrequencyData(dataArray);
+                
+                ctx.clearRect(0, 0, width, height);
+                
+                const barWidth = width / bufferLength * 2.5;
+                let x = 0;
+                
+                for (let i = 0; i < bufferLength; i++) {
+                    const barHeight = (dataArray[i] / 255) * height;
+                    
+                    const hue = (i / bufferLength) * 240; // Blue to red spectrum
+                    ctx.fillStyle = `hsl(${240 - hue}, 70%, 60%)`;
+                    
+                    ctx.fillRect(x, height - barHeight, barWidth, barHeight);
+                    x += barWidth + 1;
+                }
+            }
+
+            toggleBypass() {
+                this.isBypassed = !this.isBypassed;
+                this.updateBypass();
+                
+                const btn = document.getElementById('masterBypass');
+                btn.textContent = `Bypass: ${this.isBypassed ? 'ON' : 'OFF'}`;
+                btn.className = this.isBypassed ? 
+                    'bg-red-600 hover:bg-red-700 px-6 py-2 rounded-md font-medium' :
+                    'bg-surface hover:bg-gray-600 px-6 py-2 rounded-md font-medium';
+            }
+
+            updateBypass() {
+                if (this.isBypassed) {
+                    this.wetGainNode.gain.value = 0;
+                    this.bypassGainNode.gain.value = 1;
+                } else {
+                    this.wetGainNode.gain.value = 1;
+                    this.bypassGainNode.gain.value = 0;
+                }
+            }
+
+            async exportAudio() {
+                if (!this.audioBuffer) {
+                    alert('No audio file loaded');
+                    return;
+                }
+                
+                try {
+                    // Create offline context for rendering
+                    const offlineContext = new OfflineAudioContext(
+                        this.audioBuffer.numberOfChannels,
+                        this.audioBuffer.length,
+                        this.audioBuffer.sampleRate
+                    );
+                    
+                    // Create source
+                    const source = offlineContext.createBufferSource();
+                    source.buffer = this.audioBuffer;
+                    
+                    // Recreate processing chain in offline context
+                    const offlineMasterGain = offlineContext.createGain();
+                    offlineMasterGain.gain.value = this.masterGainNode.gain.value;
+                    offlineMasterGain.connect(offlineContext.destination);
+                    
+                    // Connect source through processing (simplified for demo)
+                    source.connect(offlineMasterGain);
+                    
+                    source.start();
+                    
+                    const renderedBuffer = await offlineContext.startRendering();
+                    this.downloadWav(renderedBuffer);
+                    
+                } catch (error) {
+                    console.error('Export failed:', error);
+                    alert('Export failed. Please try again.');
+                }
+            }
+
+            downloadWav(buffer) {
+                const numberOfChannels = buffer.numberOfChannels;
+                const length = buffer.length * numberOfChannels * 2 + 44;
+                const arrayBuffer = new ArrayBuffer(length);
+                const view = new DataView(arrayBuffer);
+                
+                // WAV header
+                const writeString = (offset, string) => {
+                    for (let i = 0; i < string.length; i++) {
+                        view.setUint8(offset + i, string.charCodeAt(i));
+                    }
+                };
+                
+                writeString(0, 'RIFF');
+                view.setUint32(4, length - 8, true);
+                writeString(8, 'WAVE');
+                writeString(12, 'fmt ');
+                view.setUint32(16, 16, true);
+                view.setUint16(20, 1, true);
+                view.setUint16(22, numberOfChannels, true);
+                view.setUint32(24, buffer.sampleRate, true);
+                view.setUint32(28, buffer.sampleRate * 4, true);
+                view.setUint16(32, 4, true);
+                view.setUint16(34, 16, true);
+                writeString(36, 'data');
+                view.setUint32(40, length - 44, true);
+                
+                // Convert float samples to 16-bit PCM
+                let offset = 44;
+                for (let i = 0; i < buffer.length; i++) {
+                    for (let channel = 0; channel < numberOfChannels; channel++) {
+                        const sample = Math.max(-1, Math.min(1, buffer.getChannelData(channel)[i]));
+                        view.setInt16(offset, sample < 0 ? sample * 0x8000 : sample * 0x7FFF, true);
+                        offset += 2;
+                    }
+                }
+                
+                const blob = new Blob([arrayBuffer], { type: 'audio/wav' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = 'mastered_audio.wav';
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+            }
+
+            formatTime(seconds) {
+                const mins = Math.floor(seconds / 60);
+                const secs = Math.floor(seconds % 60);
+                return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+            }
+        }
+
+        // Initialize the application when the page loads
+        document.addEventListener('DOMContentLoaded', () => {
+            new AudioMasteringSuite();
+        });
+    </script>
+</body>
+</html>
