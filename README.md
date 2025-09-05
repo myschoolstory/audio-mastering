@@ -4,7 +4,7 @@ A professional, browser-based audio mastering application built with vanilla Jav
 
 ## 🚀 Live Demo
 
-**[Try it now: coming soon](https://audio-mastering-suite.vercel.app)**
+**[Try it now!](https://audio-mastering.vercel.app/)**
 
 ## ✨ Features
 
